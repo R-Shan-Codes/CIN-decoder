@@ -170,6 +170,22 @@ function createDecodedField(label, value, subtext = "") {
   return field;
 }
 
+const copyButtonTimers = new WeakMap();
+
+function setTemporaryButtonLabel(buttonEl, tempLabel, originalLabel) {
+  if (!buttonEl) return;
+  const existingTimer = copyButtonTimers.get(buttonEl);
+  if (existingTimer) {
+    window.clearTimeout(existingTimer);
+  }
+  buttonEl.textContent = tempLabel;
+  const timerId = window.setTimeout(() => {
+    buttonEl.textContent = originalLabel;
+    copyButtonTimers.delete(buttonEl);
+  }, 1500);
+  copyButtonTimers.set(buttonEl, timerId);
+}
+
 async function copyTextToClipboard(text, buttonEl, originalLabel) {
   if (!text) return;
   try {
@@ -186,19 +202,9 @@ async function copyTextToClipboard(text, buttonEl, originalLabel) {
       document.execCommand("copy");
       document.body.removeChild(temp);
     }
-    if (buttonEl) {
-      buttonEl.textContent = "Copied!";
-      window.setTimeout(() => {
-        buttonEl.textContent = originalLabel;
-      }, 1500);
-    }
+    setTemporaryButtonLabel(buttonEl, "Copied!", originalLabel);
   } catch {
-    if (buttonEl) {
-      buttonEl.textContent = "Copy failed";
-      window.setTimeout(() => {
-        buttonEl.textContent = originalLabel;
-      }, 1500);
-    }
+    setTemporaryButtonLabel(buttonEl, "Copy failed", originalLabel);
   }
 }
 
@@ -319,7 +325,10 @@ function buildResultCard(item) {
     grid.className = "decoded-grid";
 
     grid.append(
-      createDecodedField("Entity Type", item.entityType),
+      createDecodedField(
+        "Entity Type",
+        item.valid ? item.entityType : "Invalid LLPIN"
+      ),
       createDecodedField(
         "LLPIN Prefix",
         item.decoded ? item.decoded.prefix : "Invalid"
@@ -398,6 +407,13 @@ function getFilteredResults() {
   });
 }
 
+function setGlobalButtonsDisabled(disabled) {
+  elements.expandAllBtn.disabled = disabled;
+  elements.collapseAllBtn.disabled = disabled;
+  elements.copyAllBtn.disabled = disabled;
+  elements.exportCsvBtn.disabled = disabled;
+}
+
 function renderFilteredResults() {
   if (state.results.length === 0) {
     setGlobalActionsEnabled(false);
@@ -416,12 +432,15 @@ function renderFilteredResults() {
   }`;
 
   if (filtered.length === 0) {
+    setGlobalButtonsDisabled(true);
     renderEmptyState(
       "No matching results",
       "Try clearing your search query or switching the active status/type filter."
     );
     return;
   }
+
+  setGlobalButtonsDisabled(false);
 
   const fragment = document.createDocumentFragment();
   for (const item of filtered) {
@@ -460,17 +479,23 @@ function handleSampleClick() {
   handleValidateClick();
 }
 
+function setActiveFilter(filterValue) {
+  state.filter = filterValue || "all";
+  for (const pill of elements.filterButtons) {
+    const isActive = pill.dataset.filter === state.filter;
+    pill.classList.toggle("is-active", isActive);
+    pill.setAttribute("aria-pressed", String(isActive));
+  }
+}
+
 function handleClearClick() {
   elements.input.value = "";
   state.results = [];
-  state.filter = "all";
   state.search = "";
   state.collapsedIndices.clear();
 
   elements.resultsSearch.value = "";
-  for (const btn of elements.filterButtons) {
-    btn.classList.toggle("is-active", btn.dataset.filter === "all");
-  }
+  setActiveFilter("all");
 
   hideWarning();
   updateInputStats();
@@ -481,19 +506,15 @@ function handleClearClick() {
 
 function handleFilterClick(event) {
   const btn = event.currentTarget;
-  state.filter = btn.dataset.filter || "all";
-  for (const pill of elements.filterButtons) {
-    pill.classList.toggle("is-active", pill === btn);
-  }
+  setActiveFilter(btn.dataset.filter);
   renderFilteredResults();
 }
 
 function handleExportCsv() {
   const filtered = getFilteredResults();
-  const target = filtered.length > 0 ? filtered : state.results;
-  if (target.length === 0) return;
+  if (filtered.length === 0) return;
 
-  const csv = formatResultsAsCSV(target);
+  const csv = formatResultsAsCSV(filtered);
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -551,12 +572,7 @@ function init() {
 
   for (const pill of elements.filterButtons) {
     pill.setAttribute("aria-pressed", String(pill.classList.contains("is-active")));
-    pill.addEventListener("click", (event) => {
-      handleFilterClick(event);
-      for (const p of elements.filterButtons) {
-        p.setAttribute("aria-pressed", String(p.classList.contains("is-active")));
-      }
-    });
+    pill.addEventListener("click", handleFilterClick);
   }
 
   elements.resultsSearch.addEventListener("input", (e) => {
@@ -578,7 +594,8 @@ function init() {
 
   elements.copyAllBtn.addEventListener("click", () => {
     const filtered = getFilteredResults();
-    const text = formatBatchForCopy(filtered.length > 0 ? filtered : state.results);
+    if (filtered.length === 0) return;
+    const text = formatBatchForCopy(filtered);
     copyTextToClipboard(text, elements.copyAllBtn, "Copy All");
   });
 

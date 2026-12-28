@@ -349,6 +349,15 @@ describe("Comprehensive audit (Phase 8)", () => {
     const csv = formatResultsAsCSV(batch.results);
     assert.match(csv, /'=CMD\(\)/);
   });
+
+  it("does not label invalid LLPINs as valid LLP entities in copy or CSV exports", () => {
+    const batch = validateBatch(["INVALID-123"]);
+    const copyText = formatResultForCopy(batch.results[0]);
+    assert.match(copyText, /Entity Type: N\/A \(Invalid LLPIN\)/);
+
+    const csv = formatResultsAsCSV(batch.results);
+    assert.doesNotMatch(csv, /Limited Liability Partnership/);
+  });
 });
 
 

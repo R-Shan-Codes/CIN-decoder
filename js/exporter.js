@@ -28,7 +28,9 @@ export function formatResultForCopy(item) {
       `ROC Registration No.: ${d.registrationNumber ?? "Invalid"}`
     );
   } else if (item.type === "LLPIN") {
-    lines.push(`Entity Type: ${item.entityType}`);
+    lines.push(
+      `Entity Type: ${item.valid ? item.entityType : "N/A (Invalid LLPIN)"}`
+    );
     if (item.decoded) {
       lines.push(
         `LLPIN Prefix: ${item.decoded.prefix}`,
@@ -118,7 +120,9 @@ export function formatResultsAsCSV(results) {
         ? d?.companyType
           ? `${d.companyType.label} (${d.companyType.code})`
           : "N/A"
-        : item.entityType ?? "N/A",
+        : item.valid
+        ? item.entityType ?? "N/A"
+        : "N/A",
       isCin
         ? d?.registrationNumber ?? "N/A"
         : d
