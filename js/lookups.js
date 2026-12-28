@@ -1,18 +1,20 @@
 /**
  * lookups.js
  * ----------
- * Authoritative Ministry of Corporate Affairs (MCA) lookup tables for
- * decoding Corporate Identity Numbers (CIN).
+ * Authoritative Ministry of Corporate Affairs (MCA) lookup tables and pure
+ * lookup helpers for decoding Corporate Identity Numbers (CIN).
+ *
+ * Kept strictly separate from validation logic.
  *
  * Sources:
  * - Companies Act, 2013 (Section 7(3)) & MCA CIN Specification
  * - MCA Notification S.O. 4850(E) dated 23 Oct 2025 (effective 16 Feb 2026)
  *   introducing split ROCs: DC, MR, ME, UW, WR
+ * - MoSPI National Industrial Classification (NIC-2008) 2-digit divisions
  */
 
 /**
  * Position 1: Listing Status
- * @type {Readonly<Record<string, { code: string, label: string, description: string }>>}
  */
 export const LISTING_STATUS = Object.freeze({
   L: {
@@ -28,20 +30,12 @@ export const LISTING_STATUS = Object.freeze({
 });
 
 /**
- * Positions 7–8: State / Union Territory / ROC Jurisdiction Codes
+ * Positions 7–8: State / Union Territory / ROC Jurisdiction Codes (47 codes)
  *
  * Note: These codes identify the Registrar of Companies (ROC) jurisdiction,
  * not strictly Indian states. They include Union Territories, sub-state ROCs
  * (PN, TZ), legacy codes (OR, TG, UR), and split ROCs effective 16 Feb 2026
  * (DC, MR, ME, UW, WR).
- *
- * @type {Readonly<Record<string, {
- *   code: string,
- *   name: string,
- *   roc: string,
- *   category: "State" | "Union Territory" | "ROC Jurisdiction",
- *   status: "Current" | "Legacy"
- * }>>}
  */
 export const JURISDICTION_CODES = Object.freeze({
   AN: { code: "AN", name: "Andaman and Nicobar Islands", roc: "ROC Andaman & Nicobar", category: "Union Territory", status: "Current" },
@@ -95,7 +89,7 @@ export const JURISDICTION_CODES = Object.freeze({
 
 /**
  * Common non-MCA codes users confuse with MCA jurisdiction codes.
- * Used only to provide helpful error hints; these codes remain invalid.
+ * Used only to provide helpful error hints; these codes remain unknown/unrecognised.
  */
 export const JURISDICTION_CONFUSION_HINTS = Object.freeze({
   UK: "MCA uses UT (current) or UR (legacy) for Uttarakhand, not UK.",
@@ -104,8 +98,7 @@ export const JURISDICTION_CONFUSION_HINTS = Object.freeze({
 });
 
 /**
- * Positions 13–15: Company Type / Classification Codes
- * @type {Readonly<Record<string, { code: string, label: string, description: string }>>}
+ * Positions 13–15: Company Type / Classification Codes (12 codes)
  */
 export const COMPANY_TYPES = Object.freeze({
   PTC: {
@@ -171,8 +164,12 @@ export const COMPANY_TYPES = Object.freeze({
 });
 
 /**
- * 2-Digit NIC Division Reference (first two digits of the 5-digit industry code).
- * Provides broad sector context without fabricating unverified 5-digit sub-codes.
+ * Complete 2-Digit NIC-2008 Division Reference (Divisions 01–99).
+ *
+ * Important accuracy note:
+ * Older CINs (pre-2023) may encode NIC-1998 or NIC-2004 codes rather than NIC-2008.
+ * Therefore, division names are presented as NIC-2008 reference context only,
+ * without assuming an exact 5-digit activity match across NIC versions.
  */
 export const NIC_DIVISIONS = Object.freeze({
   "01": "Crop and animal production, hunting and related service activities",
@@ -260,4 +257,31 @@ export const NIC_DIVISIONS = Object.freeze({
   "94": "Activities of membership organisations",
   "95": "Repair of computers and personal and household goods",
   "96": "Other personal service activities",
+  "97": "Activities of households as employers of domestic personnel",
+  "98": "Undifferentiated goods- and services-producing activities of private households for own use",
+  "99": "Activities of extraterritorial organisations and bodies",
 });
+
+/**
+ * Pure lookup helpers (independent of validation rules).
+ */
+export function lookupListingStatus(code) {
+  return LISTING_STATUS[code] ?? null;
+}
+
+export function lookupJurisdiction(code) {
+  return JURISDICTION_CODES[code] ?? null;
+}
+
+export function lookupCompanyType(code) {
+  return COMPANY_TYPES[code] ?? null;
+}
+
+export function lookupNicDivision(fiveDigitCode) {
+  if (typeof fiveDigitCode !== "string" || fiveDigitCode.length < 2) {
+    return null;
+  }
+  const division = fiveDigitCode.slice(0, 2);
+  const name = NIC_DIVISIONS[division] ?? null;
+  return name ? { division, name } : null;
+}

@@ -12,6 +12,16 @@ import {
   validateCIN,
   validateLLPIN,
 } from "../js/validator.js";
+import {
+  COMPANY_TYPES,
+  JURISDICTION_CODES,
+  LISTING_STATUS,
+  NIC_DIVISIONS,
+  lookupCompanyType,
+  lookupJurisdiction,
+  lookupListingStatus,
+  lookupNicDivision,
+} from "../js/lookups.js";
 
 describe("Individual CIN component validators", () => {
   it("validateCinLength accepts 21-char strings and rejects others", () => {
@@ -177,4 +187,36 @@ describe("validateLLPIN", () => {
     assert.match(zeroSuffix.errors.join(" "), /all zeros/i);
   });
 });
+
+describe("Lookup tables and unknown vs invalid distinction (Phase 4)", () => {
+  it("contains all 47 verified MCA jurisdiction codes, 12 company types, and 2 listing statuses", () => {
+    assert.equal(Object.keys(JURISDICTION_CODES).length, 47);
+    assert.equal(Object.keys(COMPANY_TYPES).length, 12);
+    assert.equal(Object.keys(LISTING_STATUS).length, 2);
+    assert.equal(lookupListingStatus("L").label, "Listed");
+    assert.equal(lookupJurisdiction("LH").name, "Ladakh");
+    assert.equal(lookupCompanyType("NPL").code, "NPL");
+    assert.equal(lookupNicDivision("99000").division, "99");
+    assert.ok(NIC_DIVISIONS["97"]);
+  });
+
+  it("distinguishes unknown codes from invalid format characters", () => {
+    const unknownJur = validateJurisdictionCode("ZZ");
+    assert.equal(unknownJur.valid, false);
+    assert.match(unknownJur.error, /Unknown jurisdiction code/i);
+
+    const invalidJur = validateJurisdictionCode("1A");
+    assert.equal(invalidJur.valid, false);
+    assert.match(invalidJur.error, /Invalid jurisdiction code format/i);
+
+    const unknownType = validateCompanyType("ZZZ");
+    assert.equal(unknownType.valid, false);
+    assert.match(unknownType.error, /Unknown company type code/i);
+
+    const invalidType = validateCompanyType("P1C");
+    assert.equal(invalidType.valid, false);
+    assert.match(invalidType.error, /Invalid company type format/i);
+  });
+});
+
 

@@ -6,11 +6,11 @@
  */
 
 import {
-  COMPANY_TYPES,
-  JURISDICTION_CODES,
   JURISDICTION_CONFUSION_HINTS,
-  LISTING_STATUS,
-  NIC_DIVISIONS,
+  lookupCompanyType,
+  lookupJurisdiction,
+  lookupListingStatus,
+  lookupNicDivision,
 } from "./lookups.js";
 
 export const MAX_INPUT_CHARS = 50000;
@@ -64,19 +64,19 @@ export function validateCinLength(cin) {
  * @returns {{ valid: boolean, value: object | null, error: string | null }}
  */
 export function validateListingStatus(code) {
-  if (typeof code !== "string" || code.length !== 1) {
+  if (typeof code !== "string" || !/^[A-Z]$/.test(code)) {
     return {
       valid: false,
       value: null,
-      error: "Invalid listing status: expected 1 character ('L' or 'U').",
+      error: `Invalid listing status format '${code ?? ""}' at position 1: must be 1 uppercase letter ('L' or 'U').`,
     };
   }
-  const entry = LISTING_STATUS[code];
+  const entry = lookupListingStatus(code);
   if (!entry) {
     return {
       valid: false,
       value: null,
-      error: `Invalid listing status '${code}' at position 1: must be 'L' (Listed) or 'U' (Unlisted).`,
+      error: `Unknown listing status '${code}' at position 1: must be 'L' (Listed) or 'U' (Unlisted).`,
     };
   }
   return { valid: true, value: entry, error: null };
@@ -84,8 +84,9 @@ export function validateListingStatus(code) {
 
 /**
  * 3. Validates Positions 2–6: Five-digit Industry (NIC) Code.
+ * Note: Older CINs (pre-2023) may use NIC-1998/2004 instead of NIC-2008.
  * @param {string} code
- * @returns {{ valid: boolean, value: { code: string, division: string, divisionName: string | null } | null, error: string | null }}
+ * @returns {{ valid: boolean, value: { code: string, division: string, divisionName: string | null, note: string } | null, error: string | null }}
  */
 export function validateIndustryCode(code) {
   if (typeof code !== "string" || !/^\d{5}$/.test(code)) {
@@ -96,14 +97,17 @@ export function validateIndustryCode(code) {
     };
   }
   const division = code.slice(0, 2);
-  const divisionName = NIC_DIVISIONS[division] ?? null;
+  const nicDiv = lookupNicDivision(code);
 
   return {
     valid: true,
     value: {
       code,
       division,
-      divisionName,
+      divisionName: nicDiv ? nicDiv.name : null,
+      note: nicDiv
+        ? "NIC-2008 2-digit division reference (pre-2023 CINs may use NIC-1998/2004)."
+        : "5-digit NIC code (no matching NIC-2008 2-digit division).",
     },
     error: null,
   };
@@ -111,6 +115,7 @@ export function validateIndustryCode(code) {
 
 /**
  * 4. Validates Positions 7–8: Two-character State / UT / ROC Jurisdiction Code.
+ * Distinguishes invalid format (non-alpha) from unknown jurisdiction codes.
  * @param {string} code
  * @returns {{ valid: boolean, value: object | null, error: string | null }}
  */
@@ -119,14 +124,14 @@ export function validateJurisdictionCode(code) {
     return {
       valid: false,
       value: null,
-      error: `Invalid jurisdiction code '${code ?? ""}' at positions 7–8: must be 2 uppercase letters.`,
+      error: `Invalid jurisdiction code format '${code ?? ""}' at positions 7–8: must be 2 uppercase letters.`,
     };
   }
 
-  const entry = JURISDICTION_CODES[code];
+  const entry = lookupJurisdiction(code);
   if (!entry) {
     const hint = JURISDICTION_CONFUSION_HINTS[code];
-    const baseMsg = `Unrecognised jurisdiction code '${code}' at positions 7–8.`;
+    const baseMsg = `Unknown jurisdiction code '${code}' at positions 7–8: not a recognised MCA state, UT, or ROC code.`;
     return {
       valid: false,
       value: null,
@@ -169,6 +174,7 @@ export function validateIncorporationYear(
 
 /**
  * 6. Validates Positions 13–15: Three-character Company Type Code.
+ * Distinguishes invalid format (non-alpha) from unknown company type codes.
  * @param {string} code
  * @returns {{ valid: boolean, value: object | null, error: string | null }}
  */
@@ -177,16 +183,16 @@ export function validateCompanyType(code) {
     return {
       valid: false,
       value: null,
-      error: `Invalid company type '${code ?? ""}' at positions 13–15: must be 3 uppercase letters.`,
+      error: `Invalid company type format '${code ?? ""}' at positions 13–15: must be 3 uppercase letters.`,
     };
   }
 
-  const entry = COMPANY_TYPES[code];
+  const entry = lookupCompanyType(code);
   if (!entry) {
     return {
       valid: false,
       value: null,
-      error: `Unrecognised company type '${code}' at positions 13–15.`,
+      error: `Unknown company type code '${code}' at positions 13–15: not a recognised MCA company classification.`,
     };
   }
 
