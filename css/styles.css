@@ -129,7 +129,7 @@ code {
   width: 44px;
   height: 44px;
   border-radius: var(--radius-sm);
-  background-color: var(--text-primary);
+  background-color: #0f172a;
   color: #ffffff;
   font-family: var(--font-mono);
   font-weight: 700;
@@ -138,6 +138,11 @@ code {
   place-items: center;
   letter-spacing: 0.04em;
   flex-shrink: 0;
+}
+
+[data-theme="dark"] .brand-badge {
+  background-color: var(--accent-blue);
+  color: #ffffff;
 }
 
 .app-title {

@@ -327,6 +327,31 @@ describe("Error handling & edge cases (Phase 6)", () => {
   });
 });
 
+describe("Comprehensive audit (Phase 8)", () => {
+  it("verifies every jurisdiction and company type lookup entry has complete metadata", () => {
+    for (const [code, entry] of Object.entries(JURISDICTION_CODES)) {
+      assert.equal(entry.code, code);
+      assert.ok(entry.name.length > 0);
+      assert.ok(entry.roc.length > 0);
+      assert.ok(["State", "Union Territory", "ROC Jurisdiction"].includes(entry.category));
+      assert.ok(["Current", "Legacy"].includes(entry.status));
+    }
+
+    for (const [code, entry] of Object.entries(COMPANY_TYPES)) {
+      assert.equal(entry.code, code);
+      assert.ok(entry.label.length > 0);
+      assert.ok(entry.description.length > 0);
+    }
+  });
+
+  it("guards CSV export against spreadsheet formula injection", () => {
+    const batch = validateBatch(["=CMD()"]);
+    const csv = formatResultsAsCSV(batch.results);
+    assert.match(csv, /'=CMD\(\)/);
+  });
+});
+
+
 
 
 
