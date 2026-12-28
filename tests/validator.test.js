@@ -11,7 +11,14 @@ import {
   validateRegistrationNumber,
   validateCIN,
   validateLLPIN,
+  classifyAndValidate,
+  validateBatch,
 } from "../js/validator.js";
+import {
+  formatResultForCopy,
+  formatBatchForCopy,
+  formatResultsAsCSV,
+} from "../js/exporter.js";
 import {
   COMPANY_TYPES,
   JURISDICTION_CODES,
@@ -218,5 +225,48 @@ describe("Lookup tables and unknown vs invalid distinction (Phase 4)", () => {
     assert.match(invalidType.error, /Invalid company type format/i);
   });
 });
+
+describe("Batch classification & export formatting (Phase 5)", () => {
+  it("validates mixed CIN and LLPIN batch and tracks duplicates", () => {
+    const batch = validateBatch(
+      [
+        "L85110KA1981PLC013115",
+        "aaa-1234",
+        "L85110KA1981PLC013115",
+        "INVALID-123",
+      ],
+      { maxYear: 2026 }
+    );
+
+    assert.equal(batch.summary.total, 4);
+    assert.equal(batch.summary.valid, 3);
+    assert.equal(batch.summary.invalid, 1);
+    assert.equal(batch.summary.cinCount, 2);
+    assert.equal(batch.summary.llpinCount, 2);
+    assert.equal(batch.summary.duplicateCount, 1);
+    assert.equal(batch.results[2].isDuplicate, true);
+    assert.equal(classifyAndValidate("AAA1234").type, "LLPIN");
+  });
+
+  it("formats individual, batch copy text, and CSV output safely", () => {
+    const batch = validateBatch(["L85110KA1981PLC013115", "AAA-1234"], {
+      maxYear: 2026,
+    });
+    const singleText = formatResultForCopy(batch.results[0]);
+    assert.match(singleText, /Infosys|Listed \(L\)/);
+    assert.match(singleText, /Karnataka \(KA/);
+
+    const batchText = formatBatchForCopy(batch.results);
+    assert.match(batchText, /---/);
+
+    const csv = formatResultsAsCSV(batch.results);
+    const lines = csv.split("\n");
+    assert.equal(lines.length, 3);
+    assert.match(lines[0], /Identifier,Normalized,Type,Status/);
+    assert.match(lines[1], /L85110KA1981PLC013115/);
+    assert.match(lines[2], /Limited Liability Partnership/);
+  });
+});
+
 
 

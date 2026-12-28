@@ -2,25 +2,40 @@
  * app.js
  * ------
  * UI controller for CIN Decoder.
- * Phase 1: Handles textarea counters, input limits, sample/clear actions,
- * and placeholder feedback for the Validate button.
+ * Handles input counters, batch validation, summary cards, filtering, searching,
+ * collapsible result cards, copy actions, and CSV export.
  */
 
 import {
   MAX_INPUT_CHARS,
   MAX_INPUT_LINES,
   parseInputLines,
+  validateBatch,
 } from "./validator.js";
+import {
+  formatBatchForCopy,
+  formatResultForCopy,
+  formatResultsAsCSV,
+} from "./exporter.js";
 
 const SAMPLE_IDENTIFIERS = [
   "L85110KA1981PLC013115",
   "U72900MH2016PTC281055",
   "U62011UW2026PTC200415",
+  "U74900OR2012PTC015123",
   "AAA-1234",
   "AAE-9876",
   "U74900UK2020PTC123456",
+  "X7290AUK2099XYZ000000",
   "INVALID-123",
 ].join("\n");
+
+const state = {
+  results: [],
+  filter: "all",
+  search: "",
+  collapsedIndices: new Set(),
+};
 
 const elements = {
   input: document.getElementById("identifier-input"),
@@ -35,6 +50,14 @@ const elements = {
   statInvalid: document.getElementById("stat-invalid"),
   statCin: document.getElementById("stat-cin"),
   statLlpin: document.getElementById("stat-llpin"),
+  resultsToolbar: document.getElementById("results-toolbar"),
+  resultsMeta: document.getElementById("results-meta"),
+  resultsSearch: document.getElementById("results-search"),
+  filterButtons: Array.from(document.querySelectorAll(".filter-pill")),
+  expandAllBtn: document.getElementById("expand-all-btn"),
+  collapseAllBtn: document.getElementById("collapse-all-btn"),
+  copyAllBtn: document.getElementById("copy-all-btn"),
+  exportCsvBtn: document.getElementById("export-csv-btn"),
   resultsContainer: document.getElementById("results-container"),
 };
 
@@ -70,15 +93,34 @@ function hideWarning() {
   elements.inputWarning.hidden = true;
 }
 
-function resetSummaryCards() {
-  elements.statTotal.textContent = "0";
-  elements.statValid.textContent = "0";
-  elements.statInvalid.textContent = "0";
-  elements.statCin.textContent = "0";
-  elements.statLlpin.textContent = "0";
+function updateSummaryCards(summary) {
+  elements.statTotal.textContent = String(summary.total);
+  elements.statValid.textContent = String(summary.valid);
+  elements.statInvalid.textContent = String(summary.invalid);
+  elements.statCin.textContent = String(summary.cinCount);
+  elements.statLlpin.textContent = String(summary.llpinCount);
 }
 
-function renderEmptyState() {
+function resetSummaryCards() {
+  updateSummaryCards({
+    total: 0,
+    valid: 0,
+    invalid: 0,
+    cinCount: 0,
+    llpinCount: 0,
+  });
+}
+
+function setGlobalActionsEnabled(enabled) {
+  elements.expandAllBtn.disabled = !enabled;
+  elements.collapseAllBtn.disabled = !enabled;
+  elements.copyAllBtn.disabled = !enabled;
+  elements.exportCsvBtn.disabled = !enabled;
+  elements.resultsToolbar.hidden = !enabled;
+  elements.resultsMeta.hidden = !enabled;
+}
+
+function renderEmptyState(titleText, descText) {
   elements.resultsContainer.replaceChildren();
 
   const wrapper = document.createElement("div");
@@ -86,15 +128,298 @@ function renderEmptyState() {
 
   const title = document.createElement("p");
   title.className = "empty-state-title";
-  title.textContent = "No identifiers validated yet";
+  title.textContent = titleText;
 
   const desc = document.createElement("p");
   desc.className = "empty-state-desc";
-  desc.textContent =
-    "Enter one or more CINs / LLPINs above and click Validate Identifiers, or click Load Sample to test with example data.";
+  desc.textContent = descText;
 
   wrapper.append(title, desc);
   elements.resultsContainer.appendChild(wrapper);
+}
+
+function createDecodedField(label, value, subtext = "") {
+  const field = document.createElement("div");
+  field.className = "decoded-field";
+
+  const labelEl = document.createElement("span");
+  labelEl.className = "decoded-label";
+  labelEl.textContent = label;
+
+  const valueEl = document.createElement("span");
+  valueEl.className = "decoded-value";
+  valueEl.textContent = value;
+
+  field.append(labelEl, valueEl);
+
+  if (subtext) {
+    const subEl = document.createElement("span");
+    subEl.className = "decoded-sub";
+    subEl.textContent = subtext;
+    field.appendChild(subEl);
+  }
+
+  return field;
+}
+
+async function copyTextToClipboard(text, buttonEl, originalLabel) {
+  if (!text) return;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const temp = document.createElement("textarea");
+      temp.value = text;
+      temp.setAttribute("readonly", "");
+      temp.style.position = "absolute";
+      temp.style.left = "-9999px";
+      document.body.appendChild(temp);
+      temp.select();
+      document.execCommand("copy");
+      document.body.removeChild(temp);
+    }
+    if (buttonEl) {
+      buttonEl.textContent = "Copied!";
+      window.setTimeout(() => {
+        buttonEl.textContent = originalLabel;
+      }, 1500);
+    }
+  } catch {
+    if (buttonEl) {
+      buttonEl.textContent = "Copy failed";
+      window.setTimeout(() => {
+        buttonEl.textContent = originalLabel;
+      }, 1500);
+    }
+  }
+}
+
+function buildResultCard(item) {
+  const isCollapsed = state.collapsedIndices.has(item.index);
+  const card = document.createElement("article");
+  card.className = `result-card ${
+    item.valid ? "result-card--valid" : "result-card--invalid"
+  }${isCollapsed ? " result-card--collapsed" : ""}`;
+
+  // Header
+  const header = document.createElement("div");
+  header.className = "result-card-header";
+
+  const titleGroup = document.createElement("div");
+  titleGroup.className = "result-card-title-group";
+
+  const indexEl = document.createElement("span");
+  indexEl.className = "result-index";
+  indexEl.textContent = `#${item.index}`;
+
+  const idEl = document.createElement("span");
+  idEl.className = "result-identifier";
+  idEl.textContent = item.original;
+
+  const statusBadge = document.createElement("span");
+  statusBadge.className = `status-badge ${
+    item.valid ? "status-badge--valid" : "status-badge--invalid"
+  }`;
+  statusBadge.textContent = item.valid ? "Valid" : "Invalid";
+
+  const typeBadge = document.createElement("span");
+  typeBadge.className = "type-badge";
+  typeBadge.textContent = item.type;
+
+  titleGroup.append(indexEl, idEl, statusBadge, typeBadge);
+
+  if (item.isDuplicate) {
+    const dupBadge = document.createElement("span");
+    dupBadge.className = "dup-badge";
+    dupBadge.textContent = "Duplicate";
+    titleGroup.appendChild(dupBadge);
+  }
+
+  const actions = document.createElement("div");
+  actions.className = "result-card-actions";
+
+  const copyBtn = document.createElement("button");
+  copyBtn.type = "button";
+  copyBtn.className = "btn btn-ghost btn-sm";
+  copyBtn.textContent = "Copy";
+  copyBtn.addEventListener("click", () => {
+    copyTextToClipboard(formatResultForCopy(item), copyBtn, "Copy");
+  });
+
+  const toggleBtn = document.createElement("button");
+  toggleBtn.type = "button";
+  toggleBtn.className = "btn btn-ghost btn-sm";
+  toggleBtn.setAttribute("aria-expanded", String(!isCollapsed));
+  toggleBtn.textContent = isCollapsed ? "Expand" : "Collapse";
+  toggleBtn.addEventListener("click", () => {
+    if (state.collapsedIndices.has(item.index)) {
+      state.collapsedIndices.delete(item.index);
+    } else {
+      state.collapsedIndices.add(item.index);
+    }
+    renderFilteredResults();
+  });
+
+  actions.append(copyBtn, toggleBtn);
+  header.append(titleGroup, actions);
+
+  // Body
+  const body = document.createElement("div");
+  body.className = "result-card-body";
+
+  if (item.type === "CIN" && item.decoded) {
+    const d = item.decoded;
+    const grid = document.createElement("div");
+    grid.className = "decoded-grid";
+
+    grid.append(
+      createDecodedField(
+        "Listing Status",
+        d.listingStatus ? `${d.listingStatus.label} (${d.listingStatus.code})` : "Invalid",
+        d.listingStatus ? d.listingStatus.description : ""
+      ),
+      createDecodedField(
+        "Industry Code",
+        d.industryCode ? d.industryCode.code : "Invalid",
+        d.industryCode?.divisionName
+          ? `Div ${d.industryCode.division}: ${d.industryCode.divisionName} (NIC-2008 ref)`
+          : ""
+      ),
+      createDecodedField(
+        "State / Jurisdiction",
+        d.jurisdiction ? `${d.jurisdiction.name} (${d.jurisdiction.code})` : "Invalid",
+        d.jurisdiction ? `${d.jurisdiction.roc} • ${d.jurisdiction.status}` : ""
+      ),
+      createDecodedField(
+        "Incorporation Year",
+        d.incorporationYear != null ? String(d.incorporationYear) : "Invalid"
+      ),
+      createDecodedField(
+        "Company Type",
+        d.companyType ? `${d.companyType.label} (${d.companyType.code})` : "Invalid",
+        d.companyType ? d.companyType.description : ""
+      ),
+      createDecodedField(
+        "ROC Registration No.",
+        d.registrationNumber ?? "Invalid"
+      )
+    );
+
+    body.appendChild(grid);
+  } else if (item.type === "LLPIN") {
+    const grid = document.createElement("div");
+    grid.className = "decoded-grid";
+
+    grid.append(
+      createDecodedField("Entity Type", item.entityType),
+      createDecodedField(
+        "LLPIN Prefix",
+        item.decoded ? item.decoded.prefix : "Invalid"
+      ),
+      createDecodedField(
+        "Serial Number",
+        item.decoded ? item.decoded.serialNumber : "Invalid"
+      )
+    );
+    body.appendChild(grid);
+
+    const note = document.createElement("div");
+    note.className = "llpin-note";
+    note.textContent =
+      "LLPIN is a sequential identifier. State/jurisdiction, listing status, industry code, incorporation year, and company type are not encoded in an LLPIN.";
+    body.appendChild(note);
+  }
+
+  if (item.errors && item.errors.length > 0) {
+    const errorPanel = document.createElement("div");
+    errorPanel.className = "error-panel";
+
+    const errorTitle = document.createElement("p");
+    errorTitle.className = "error-panel-title";
+    errorTitle.textContent = `Validation ${
+      item.errors.length === 1 ? "Error" : "Errors"
+    } (${item.errors.length}):`;
+
+    const list = document.createElement("ul");
+    list.className = "error-list";
+    for (const err of item.errors) {
+      const li = document.createElement("li");
+      li.textContent = err;
+      list.appendChild(li);
+    }
+
+    errorPanel.append(errorTitle, list);
+    body.appendChild(errorPanel);
+  }
+
+  card.append(header, body);
+  return card;
+}
+
+function getFilteredResults() {
+  const q = state.search.trim().toLowerCase();
+
+  return state.results.filter((item) => {
+    if (state.filter === "valid" && !item.valid) return false;
+    if (state.filter === "invalid" && item.valid) return false;
+    if (state.filter === "cin" && item.type !== "CIN") return false;
+    if (state.filter === "llpin" && item.type !== "LLPIN") return false;
+
+    if (!q) return true;
+
+    const searchableParts = [
+      item.original,
+      item.normalized,
+      item.type,
+      item.entityType,
+      item.decoded?.jurisdiction?.name,
+      item.decoded?.jurisdiction?.code,
+      item.decoded?.jurisdiction?.roc,
+      item.decoded?.companyType?.label,
+      item.decoded?.companyType?.code,
+      item.decoded?.listingStatus?.label,
+      item.decoded?.industryCode?.code,
+      item.decoded?.industryCode?.divisionName,
+      String(item.decoded?.incorporationYear ?? ""),
+      ...(item.errors ?? []),
+    ];
+
+    return searchableParts
+      .filter(Boolean)
+      .some((part) => String(part).toLowerCase().includes(q));
+  });
+}
+
+function renderFilteredResults() {
+  if (state.results.length === 0) {
+    setGlobalActionsEnabled(false);
+    renderEmptyState(
+      "No identifiers validated yet",
+      "Enter one or more CINs / LLPINs above and click Validate Identifiers, or click Load Sample to test with example data."
+    );
+    return;
+  }
+
+  setGlobalActionsEnabled(true);
+  const filtered = getFilteredResults();
+
+  elements.resultsMeta.textContent = `Showing ${filtered.length} of ${state.results.length} ${
+    state.results.length === 1 ? "entry" : "entries"
+  }`;
+
+  if (filtered.length === 0) {
+    renderEmptyState(
+      "No matching results",
+      "Try clearing your search query or switching the active status/type filter."
+    );
+    return;
+  }
+
+  const fragment = document.createDocumentFragment();
+  for (const item of filtered) {
+    fragment.appendChild(buildResultCard(item));
+  }
+  elements.resultsContainer.replaceChildren(fragment);
 }
 
 function handleValidateClick() {
@@ -105,42 +430,71 @@ function handleValidateClick() {
 
   const lines = parseInputLines(elements.input.value);
   if (lines.length === 0) {
+    state.results = [];
+    state.collapsedIndices.clear();
     resetSummaryCards();
-    renderEmptyState();
+    renderFilteredResults();
     showWarning("Please enter at least one CIN or LLPIN before validating.");
     return;
   }
 
-  elements.statTotal.textContent = String(lines.length);
-  elements.resultsContainer.replaceChildren();
+  const { results, summary } = validateBatch(lines);
+  state.results = results;
+  state.collapsedIndices.clear();
 
-  const notice = document.createElement("div");
-  notice.className = "phase-notice";
-
-  const strong = document.createElement("strong");
-  strong.textContent = `Ready to validate ${lines.length} ${lines.length === 1 ? "identifier" : "identifiers"}. `;
-
-  const text = document.createTextNode(
-    "The UI shell is active. The CIN/LLPIN validation and decoding engine will be wired in Phase 2."
-  );
-
-  notice.append(strong, text);
-  elements.resultsContainer.appendChild(notice);
+  updateSummaryCards(summary);
+  renderFilteredResults();
 }
 
 function handleSampleClick() {
   elements.input.value = SAMPLE_IDENTIFIERS;
   updateInputStats();
-  elements.input.focus();
+  handleValidateClick();
 }
 
 function handleClearClick() {
   elements.input.value = "";
+  state.results = [];
+  state.filter = "all";
+  state.search = "";
+  state.collapsedIndices.clear();
+
+  elements.resultsSearch.value = "";
+  for (const btn of elements.filterButtons) {
+    btn.classList.toggle("is-active", btn.dataset.filter === "all");
+  }
+
   hideWarning();
   updateInputStats();
   resetSummaryCards();
-  renderEmptyState();
+  renderFilteredResults();
   elements.input.focus();
+}
+
+function handleFilterClick(event) {
+  const btn = event.currentTarget;
+  state.filter = btn.dataset.filter || "all";
+  for (const pill of elements.filterButtons) {
+    pill.classList.toggle("is-active", pill === btn);
+  }
+  renderFilteredResults();
+}
+
+function handleExportCsv() {
+  const filtered = getFilteredResults();
+  const target = filtered.length > 0 ? filtered : state.results;
+  if (target.length === 0) return;
+
+  const csv = formatResultsAsCSV(target);
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "cin-decoder-results.csv";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
 
 function init() {
@@ -149,8 +503,38 @@ function init() {
   elements.sampleBtn.addEventListener("click", handleSampleClick);
   elements.clearBtn.addEventListener("click", handleClearClick);
 
+  for (const pill of elements.filterButtons) {
+    pill.addEventListener("click", handleFilterClick);
+  }
+
+  elements.resultsSearch.addEventListener("input", (e) => {
+    state.search = e.target.value;
+    renderFilteredResults();
+  });
+
+  elements.expandAllBtn.addEventListener("click", () => {
+    state.collapsedIndices.clear();
+    renderFilteredResults();
+  });
+
+  elements.collapseAllBtn.addEventListener("click", () => {
+    for (const item of state.results) {
+      state.collapsedIndices.add(item.index);
+    }
+    renderFilteredResults();
+  });
+
+  elements.copyAllBtn.addEventListener("click", () => {
+    const filtered = getFilteredResults();
+    const text = formatBatchForCopy(filtered.length > 0 ? filtered : state.results);
+    copyTextToClipboard(text, elements.copyAllBtn, "Copy All");
+  });
+
+  elements.exportCsvBtn.addEventListener("click", handleExportCsv);
+
   updateInputStats();
   resetSummaryCards();
+  renderFilteredResults();
 }
 
 init();

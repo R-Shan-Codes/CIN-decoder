@@ -387,3 +387,75 @@ export function validateLLPIN(rawInput) {
   };
 }
 
+/**
+ * Classifies a single identifier as LLPIN or CIN and runs the appropriate validator.
+ * @param {string} rawInput
+ * @param {{ maxYear?: number }} [options]
+ */
+export function classifyAndValidate(rawInput, options = {}) {
+  const trimmed = typeof rawInput === "string" ? rawInput.trim() : "";
+  const upper = trimmed.toUpperCase();
+
+  if (upper.includes("-") || /^[A-Z]{3}\d{4}$/.test(upper)) {
+    return validateLLPIN(trimmed);
+  }
+  return validateCIN(trimmed, options);
+}
+
+/**
+ * Validates an array of identifier lines and computes summary metrics.
+ * Marks duplicate normalized identifiers without dropping rows.
+ *
+ * @param {string[]} lines
+ * @param {{ maxYear?: number }} [options]
+ */
+export function validateBatch(lines, options = {}) {
+  if (!Array.isArray(lines)) {
+    return {
+      results: [],
+      summary: { total: 0, valid: 0, invalid: 0, cinCount: 0, llpinCount: 0, duplicateCount: 0 },
+    };
+  }
+
+  const seen = new Map();
+  let validCount = 0;
+  let invalidCount = 0;
+  let cinCount = 0;
+  let llpinCount = 0;
+  let duplicateCount = 0;
+
+  const results = lines.map((line, index) => {
+    const result = classifyAndValidate(line, options);
+    const key = result.normalized || `__EMPTY_${index}`;
+    const priorCount = seen.get(key) ?? 0;
+    const isDuplicate = priorCount > 0;
+    seen.set(key, priorCount + 1);
+
+    if (isDuplicate) duplicateCount += 1;
+    if (result.valid) validCount += 1;
+    else invalidCount += 1;
+
+    if (result.type === "CIN") cinCount += 1;
+    else if (result.type === "LLPIN") llpinCount += 1;
+
+    return {
+      ...result,
+      index: index + 1,
+      isDuplicate,
+    };
+  });
+
+  return {
+    results,
+    summary: {
+      total: results.length,
+      valid: validCount,
+      invalid: invalidCount,
+      cinCount,
+      llpinCount,
+      duplicateCount,
+    },
+  };
+}
+
+
