@@ -72,6 +72,13 @@ function updateInputStats() {
   elements.lineCount.textContent = `${lines.length} ${lines.length === 1 ? "line" : "lines"}`;
   elements.charCount.textContent = `${charLen.toLocaleString()} / ${MAX_INPUT_CHARS.toLocaleString()} chars`;
 
+  if (charLen > MAX_INPUT_CHARS) {
+    showWarning(
+      `Input exceeds the ${MAX_INPUT_CHARS.toLocaleString()}-character limit (${charLen.toLocaleString()} characters). Please shorten your input.`
+    );
+    return false;
+  }
+
   if (lines.length > MAX_INPUT_LINES) {
     showWarning(
       `Input exceeds the ${MAX_INPUT_LINES}-line limit (${lines.length} lines detected). Please reduce the batch size.`

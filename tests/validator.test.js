@@ -13,6 +13,7 @@ import {
   validateLLPIN,
   classifyAndValidate,
   validateBatch,
+  parseInputLines,
 } from "../js/validator.js";
 import {
   formatResultForCopy,
@@ -267,6 +268,65 @@ describe("Batch classification & export formatting (Phase 5)", () => {
     assert.match(lines[2], /Limited Liability Partnership/);
   });
 });
+
+describe("Error handling & edge cases (Phase 6)", () => {
+  it("handles empty, whitespace-only, and non-string inputs safely without crashing", () => {
+    assert.deepEqual(parseInputLines(""), []);
+    assert.deepEqual(parseInputLines("   \n\n  \t \r\n "), []);
+    assert.deepEqual(parseInputLines(null), []);
+    assert.equal(validateCIN(null).valid, false);
+    assert.equal(validateCIN(undefined).valid, false);
+    assert.equal(validateLLPIN(null).valid, false);
+    assert.equal(validateBatch(null).summary.total, 0);
+  });
+
+  it("ignores blank lines and trims extra spaces in multi-line input", () => {
+    const raw = "\n  L85110KA1981PLC013115  \r\n\r\n   aaa-1234   \n\n";
+    const lines = parseInputLines(raw);
+    assert.deepEqual(lines, ["L85110KA1981PLC013115", "aaa-1234"]);
+
+    const batch = validateBatch(lines, { maxYear: 2026 });
+    assert.equal(batch.summary.total, 2);
+    assert.equal(batch.summary.valid, 2);
+  });
+
+  it("rejects internal spaces and non-ASCII characters cleanly", () => {
+    const spacedCin = validateCIN("L85110 KA1981PLC013115");
+    assert.equal(spacedCin.valid, false);
+    assert.match(spacedCin.errors[0], /spaces/i);
+
+    const zwspCin = validateCIN("L85110KA1981PLC01311\u200B");
+    assert.equal(zwspCin.valid, false);
+  });
+
+  it("rejects alphabetic characters in numeric positions and invalid years", () => {
+    const res = validateCIN("U7290AMH20A6PTC28105B", { maxYear: 2026 });
+    assert.equal(res.valid, false);
+    assert.equal(res.errors.length, 3);
+    assert.match(res.errors[0], /industry code/i);
+    assert.match(res.errors[1], /incorporation year/i);
+    assert.match(res.errors[2], /registration number/i);
+  });
+
+  it("rejects various malformed LLPIN structures", () => {
+    for (const bad of ["AA-1234", "AAAA-1234", "AAA-123", "AAA-12345", "123-1234", "AAA--1234"]) {
+      const res = validateLLPIN(bad);
+      assert.equal(res.valid, false, `Expected ${bad} to be invalid`);
+      assert.ok(res.errors.length > 0);
+    }
+  });
+
+  it("processes large batches (500 identifiers) quickly without errors", () => {
+    const largeList = Array.from({ length: 500 }, (_, i) =>
+      i % 2 === 0 ? "L85110KA1981PLC013115" : "AAA-1234"
+    );
+    const batch = validateBatch(largeList, { maxYear: 2026 });
+    assert.equal(batch.summary.total, 500);
+    assert.equal(batch.summary.valid, 500);
+    assert.equal(batch.summary.duplicateCount, 498);
+  });
+});
+
 
 
 
