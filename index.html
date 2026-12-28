@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CIN Decoder — Indian Corporate Identity &amp; LLPIN Checker</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="header-brand">
+        <div class="brand-badge" aria-hidden="true">CIN</div>
+        <div>
+          <h1 class="app-title">CIN Decoder</h1>
+          <p class="app-subtitle">
+            Structural validator &amp; decoder for Indian Corporate Identity Numbers (CIN) and LLPINs
+          </p>
+        </div>
+      </div>
+      <div class="header-meta">
+        <span class="badge-pill">Client-Side Only</span>
+        <span class="badge-pill">MCA Format</span>
+      </div>
+    </header>
+
+    <!-- Accuracy & Scope Disclaimer -->
+    <aside class="notice-banner" role="note" aria-label="Accuracy disclaimer">
+      <svg class="notice-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+        <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a.75.75 0 000 1.5h.253a.25.25 0 01.244.304l-.459 2.066A1.75 1.75 0 0010.747 15H11a.75.75 0 000-1.5h-.253a.25.25 0 01-.244-.304l.459-2.066A1.75 1.75 0 009.253 9H9z" clip-rule="evenodd" />
+      </svg>
+      <p>
+        <strong>Structural Validation Only:</strong> This tool validates syntax and decodes MCA-defined segments locally in your browser. A valid format does <strong>not</strong> confirm that a company or LLP exists in the Ministry of Corporate Affairs (MCA) database or that it is currently active.
+      </p>
+    </aside>
+
+    <main class="main-content">
+      <!-- Input Section -->
+      <section class="card input-section" aria-labelledby="input-heading">
+        <div class="section-header">
+          <div>
+            <h2 id="input-heading" class="section-title">Identifier Input</h2>
+            <p class="section-desc">
+              Paste one CIN (21 characters) or LLPIN (<code>AAA-1234</code>) per line. Empty lines and extra whitespace are ignored.
+            </p>
+          </div>
+          <div class="input-stats" aria-live="polite">
+            <span id="line-count">0 lines</span>
+            <span class="stat-sep" aria-hidden="true">&middot;</span>
+            <span id="char-count">0 / 50,000 chars</span>
+          </div>
+        </div>
+
+        <label for="identifier-input" class="sr-only">CIN or LLPIN list, one per line</label>
+        <textarea
+          id="identifier-input"
+          class="identifier-textarea"
+          rows="8"
+          maxlength="50000"
+          spellcheck="false"
+          autocomplete="off"
+          placeholder="L85110KA1981PLC013115&#10;U72900MH2016PTC281055&#10;AAA-1234"
+        ></textarea>
+
+        <div id="input-warning" class="input-warning" role="alert" hidden></div>
+
+        <div class="action-bar">
+          <div class="action-group-primary">
+            <button type="button" id="validate-btn" class="btn btn-primary">
+              Validate Identifiers
+            </button>
+          </div>
+          <div class="action-group-secondary">
+            <button type="button" id="sample-btn" class="btn btn-secondary">
+              Load Sample
+            </button>
+            <button type="button" id="clear-btn" class="btn btn-ghost">
+              Clear
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Dashboard Summary Section -->
+      <section class="summary-section" aria-labelledby="summary-heading">
+        <h2 id="summary-heading" class="sr-only">Validation Summary</h2>
+        <div class="summary-grid">
+          <article class="summary-card">
+            <span class="summary-label">Total Identifiers</span>
+            <strong id="stat-total" class="summary-value">0</strong>
+          </article>
+          <article class="summary-card summary-card--valid">
+            <span class="summary-label">Valid Format</span>
+            <strong id="stat-valid" class="summary-value">0</strong>
+          </article>
+          <article class="summary-card summary-card--invalid">
+            <span class="summary-label">Invalid Format</span>
+            <strong id="stat-invalid" class="summary-value">0</strong>
+          </article>
+          <article class="summary-card">
+            <span class="summary-label">CIN Count</span>
+            <strong id="stat-cin" class="summary-value">0</strong>
+          </article>
+          <article class="summary-card">
+            <span class="summary-label">LLPIN Count</span>
+            <strong id="stat-llpin" class="summary-value">0</strong>
+          </article>
+        </div>
+      </section>
+
+      <!-- Results Section -->
+      <section class="card results-section" aria-labelledby="results-heading">
+        <div class="section-header">
+          <div>
+            <h2 id="results-heading" class="section-title">Decoded Results</h2>
+            <p class="section-desc">
+              Component breakdown and structural validation details for each entry.
+            </p>
+          </div>
+        </div>
+
+        <div id="results-container" class="results-container" aria-live="polite">
+          <div class="empty-state">
+            <p class="empty-state-title">No identifiers validated yet</p>
+            <p class="empty-state-desc">
+              Enter one or more CINs / LLPINs above and click <strong>Validate Identifiers</strong>, or click <strong>Load Sample</strong> to test with example data.
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="app-footer">
+      <p>
+        CIN Decoder &mdash; Based on Ministry of Corporate Affairs (MCA) CIN &amp; LLPIN structural specifications. Runs 100% locally in your browser.
+      </p>
+    </footer>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
