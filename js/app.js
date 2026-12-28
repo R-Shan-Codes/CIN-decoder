@@ -58,6 +58,7 @@ const elements = {
   collapseAllBtn: document.getElementById("collapse-all-btn"),
   copyAllBtn: document.getElementById("copy-all-btn"),
   exportCsvBtn: document.getElementById("export-csv-btn"),
+  themeToggleBtn: document.getElementById("theme-toggle-btn"),
   resultsContainer: document.getElementById("results-container"),
 };
 
@@ -504,14 +505,58 @@ function handleExportCsv() {
   URL.revokeObjectURL(url);
 }
 
+function applyTheme(theme) {
+  const isDark = theme === "dark";
+  document.documentElement.setAttribute("data-theme", isDark ? "dark" : "light");
+  if (elements.themeToggleBtn) {
+    elements.themeToggleBtn.setAttribute("aria-pressed", String(isDark));
+    elements.themeToggleBtn.textContent = isDark ? "Light Mode" : "Dark Mode";
+  }
+}
+
+function initTheme() {
+  let saved = null;
+  try {
+    saved = window.localStorage.getItem("cin-decoder-theme");
+  } catch {
+    saved = null;
+  }
+  const prefersDark =
+    window.matchMedia &&
+    window.matchMedia("(prefers-color-scheme: dark)").matches;
+  applyTheme(saved || (prefersDark ? "dark" : "light"));
+}
+
+function handleThemeToggle() {
+  const current = document.documentElement.getAttribute("data-theme");
+  const next = current === "dark" ? "light" : "dark";
+  applyTheme(next);
+  try {
+    window.localStorage.setItem("cin-decoder-theme", next);
+  } catch {
+    // Ignore storage errors in restricted browsing contexts
+  }
+}
+
 function init() {
+  initTheme();
+  if (elements.themeToggleBtn) {
+    elements.themeToggleBtn.addEventListener("click", handleThemeToggle);
+  }
+
   elements.input.addEventListener("input", updateInputStats);
   elements.validateBtn.addEventListener("click", handleValidateClick);
   elements.sampleBtn.addEventListener("click", handleSampleClick);
   elements.clearBtn.addEventListener("click", handleClearClick);
 
   for (const pill of elements.filterButtons) {
-    pill.addEventListener("click", handleFilterClick);
+    pill.setAttribute("aria-pressed", String(pill.classList.contains("is-active")));
+    pill.addEventListener("click", (event) => {
+      handleFilterClick(event);
+      for (const p of elements.filterButtons) {
+        p.setAttribute("aria-pressed", String(p.classList.contains("is-active")));
+      }
+    });
   }
 
   elements.resultsSearch.addEventListener("input", (e) => {
